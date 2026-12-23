@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 tmp_patch_ot125.py
-临时脚本：仅处理 Ot0125 的 BasicParam / CameraParam。
+临时脚本：仅修改 Ot0125 的 BasicParam，CameraParam 只作离线查看。
 
 用途：
-- 快速验证 Ot0125 的 _BodyScale 与 Camera AttachOfs 改写是否正确
+- 快速验证 Ot0125 的 _BodyScale 改写是否正确
 - 复用 normal_otomon_body_scale.py 当前解析与改写逻辑
 - 可用 --inspect-repack 打印 PyREUser3 repack 格式摘要
 """
@@ -21,13 +21,11 @@ from normal_otomon_body_scale import (
     IL2CPP_DUMP_PATH,
     RSZ_SCHEMA_PATH,
     patch_body_scale,
-    patch_camera_param,
-    read_body_scale,
 )
 
 
 def _calc_ot125_scale(
-        base_scale: float, json_dir: str, apply_enemy_scale: bool
+    base_scale: float, json_dir: str, apply_enemy_scale: bool
 ) -> float:
     if not apply_enemy_scale:
         return base_scale
@@ -50,16 +48,28 @@ def _calc_ot125_scale(
     ]
 
     for pattern in patterns:
-        matches = [Path(p) for p in glob.glob(str(pattern), recursive=True)]
+        matches = [
+            Path(p)
+            for p in glob.glob(
+                pathname=str(pattern),
+                recursive=True,
+            )
+        ]
         if not matches:
             continue
         try:
-            with matches[0].open("r", encoding="utf-8") as f:
-                enemy_data = json.load(f)
+            with matches[0].open(
+                mode="r",
+                encoding="utf-8",
+            ) as f:
+                enemy_data = json.load(fp=f)
             enemy_scale = enemy_data[0]["app.user_data.EnemyBasicParam"][
                 "_WorldBodyScale"
             ]
-            return round(base_scale + (enemy_scale - 1.0), 4)
+            return round(
+                number=base_scale + (enemy_scale - 1.0),
+                ndigits=4,
+            )
         except Exception:
             continue
 
@@ -85,16 +95,27 @@ def main() -> None:
         default=default_output_name,
         help=f"输出目录名称（固定写入 .temp 下，默认: {default_output_name}）",
     )
-    ap.add_argument("--scale", type=float, default=1.0, help="基础 scale（默认 1.0）")
     ap.add_argument(
-        "--apply-enemy-scale", action="store_true", help="按敌人原始体型修正 scale"
+        "--scale",
+        type=float,
+        default=1.0,
+        help="基础 scale（默认 1.0）",
+    )
+    ap.add_argument(
+        "--apply-enemy-scale",
+        action="store_true",
+        help="按敌人原始体型修正 scale",
     )
     ap.add_argument(
         "--json-dir",
         default=str(default_json_dir),
         help=f"enemy json 根目录（默认: {default_json_dir}）",
     )
-    ap.add_argument("--dry-run", action="store_true", help="仅预览，不写文件")
+    ap.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="仅预览，不写文件",
+    )
     ap.add_argument(
         "--inspect-repack",
         action="store_true",
@@ -105,7 +126,6 @@ def main() -> None:
     schema_path = RSZ_SCHEMA_PATH
     il2cpp_dump_path = IL2CPP_DUMP_PATH
     natives_dir = Path(args.natives)
-    temp_root.mkdir(parents=True, exist_ok=True)
 
     requested_output = Path(args.output)
     if requested_output.is_absolute():
@@ -121,8 +141,15 @@ def main() -> None:
     if not ot_dir.is_dir():
         raise SystemExit(f"[ERROR] 目录不存在: {ot_dir}")
 
-    user3 = CachedREUser3Converter(schema_path, il2cpp_dump_path)
-    current_scale = _calc_ot125_scale(args.scale, args.json_dir, args.apply_enemy_scale)
+    user3 = CachedREUser3Converter(
+        schema_path=schema_path,
+        il2cpp_dump_path=il2cpp_dump_path,
+    )
+    current_scale = _calc_ot125_scale(
+        base_scale=args.scale,
+        json_dir=args.json_dir,
+        apply_enemy_scale=args.apply_enemy_scale,
+    )
 
     print(f"目标目录 : {ot_dir}")
     print(f"RSZ 模板 : {schema_path}")
@@ -144,17 +171,23 @@ def main() -> None:
         raise SystemExit("[WARN] Ot0125 下未找到可处理的 BasicParam / CameraParam 文件")
 
     if args.inspect_repack:
+
         def _print_summary(src_path: Path) -> None:
-            data = user3.parse_pack_file(src_path)
+            data = user3.parse_pack_file(user3_path=src_path)
             print(f"\n[REPACK] {src_path.relative_to(ot_dir)}")
             print(f"  top-level : {list(data.keys())}")
             print(f"  unsupported: {data.get('_unsupported')}")
             print(f"  warnings   : {data.get('_warnings')}")
             instances = data.get("_instances", {})
-            print(f"  instances  : {len(instances) if isinstance(instances, dict) else 0}")
+            print(
+                f"  instances  : {len(instances) if isinstance(instances, dict) else 0}"
+            )
             if not isinstance(instances, dict):
                 return
-            for key, entry in sorted(instances.items(), key=lambda kv: int(kv[0])):
+            for key, entry in sorted(
+                instances.items(),
+                key=lambda kv: int(kv[0]),
+            ):
                 if not isinstance(entry, dict):
                     continue
                 fields = entry.get("fields")
@@ -172,64 +205,24 @@ def main() -> None:
                     print(f"  #{key} {entry.get('_class')}: {picked}")
 
         if basic_files:
-            _print_summary(basic_files[0])
+            _print_summary(src_path=basic_files[0])
         if camera_files:
-            _print_summary(camera_files[0])
-
-    patched = 0
-    nomatch = 0
-    errors = 0
-    original_scale_by_variant: dict[Path, float] = {}
-
-    for basic_path in basic_files:
-        variant = basic_path.parent.parent.relative_to(ot_dir)
-        original = read_body_scale(basic_path, user3)
-        if original is not None and variant not in original_scale_by_variant:
-            original_scale_by_variant[variant] = original
+            _print_summary(src_path=camera_files[0])
 
     for src_path in basic_files:
-        rel = src_path.relative_to(natives_dir)
-        dst_path = output_dir / "natives" / rel
+        dst_path = output_dir / "natives" / src_path.relative_to(natives_dir)
         print(f"[Ot0125]  {src_path.relative_to(ot_dir)}")
-        result = patch_body_scale(
-            src_path, dst_path, user3, current_scale, args.dry_run
+        patch_body_scale(
+            src_path=src_path,
+            dst_path=dst_path,
+            user3=user3,
+            scale=current_scale,
+            dry_run=args.dry_run,
         )
-        if result.status == "patched":
-            patched += 1
-            if not args.dry_run:
-                print(f"  → 已写入: {dst_path}")
-        elif result.status == "no_match":
-            nomatch += 1
-            print(f"  [MISS] {result.message}")
-        else:
-            errors += 1
+        if not args.dry_run:
+            print(f"  → 已写入: {dst_path}")
 
-    for src_path in camera_files:
-        rel = src_path.relative_to(natives_dir)
-        dst_path = output_dir / "natives" / rel
-        variant = src_path.parent.parent.relative_to(ot_dir)
-        original_scale = original_scale_by_variant.get(variant)
-        print(f"[Ot0125]  {src_path.relative_to(ot_dir)}")
-        result = patch_camera_param(
-            src_path,
-            dst_path,
-            user3,
-            current_scale,
-            args.dry_run,
-            original_scale=original_scale,
-        )
-        if result.status == "patched":
-            patched += 1
-            if not args.dry_run:
-                print(f"  → 已写入: {dst_path}")
-        elif result.status == "no_match":
-            nomatch += 1
-            print(f"  [MISS] {result.message}")
-        else:
-            errors += 1
-
-    print("\n" + "─" * 60)
-    print(f"完成  处理: {patched}  未命中: {nomatch}  错误: {errors}")
+    print(f"完成  体型补丁: {len(basic_files)}")
     if args.dry_run:
         print("（DRY RUN 模式，未写入任何文件）")
 
