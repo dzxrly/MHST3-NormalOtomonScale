@@ -72,7 +72,7 @@ jobs:
           cp src/assets/screenshot.png .temp/user3_output/cover.png
           cat <<EOF > .temp/user3_output/modinfo.ini
           name=Normal Monsties Size
-          description=A mod for Monster Hunter Stories 3 that keep all monsties in normal size.
+          description=Restores normal Monstie sizes. REFramework enables adjustable riding camera offsets.
           author=Egg Targaryen
           screenshot=cover.png
           category=Gameplay
@@ -80,9 +80,9 @@ jobs:
           version=${MOD_VER}
           EOF
           
-          # Zip the 'natives' folder, FMM config and cover
+          # Package the size patches, REFramework scripts and Fluffy Mod Manager files
           cd .temp/user3_output
-          zip -r "../NormalOtomonScale_${MOD_VER}.zip" natives cover.png modinfo.ini
+          zip -r "../NormalOtomonScale_${MOD_VER}.zip" natives reframework cover.png modinfo.ini
           cp ../NormalOtomonScale_${MOD_VER}.zip ../../NormalOtomonScale_${MOD_VER}.zip
           cd ../..
           
@@ -90,7 +90,7 @@ jobs:
           cp src/assets/screenshot.png .temp/user3_with_enemy_size_output/cover.png
           cat <<EOF > .temp/user3_with_enemy_size_output/modinfo.ini
           name=Normal Monsties Size (with Enemy Size)
-          description=A mod for Monster Hunter Stories 3 that keep all monsties in normal size and applies enemy scaling.
+          description=Scales Monsties to match enemy sizes. REFramework enables adjustable riding camera offsets.
           author=Egg Targaryen
           screenshot=cover.png
           category=Gameplay
@@ -98,9 +98,9 @@ jobs:
           version=${MOD_VER}
           EOF
           
-          # Zip the 'natives' folder, FMM config and cover (with enemy size)
+          # Package the enemy size variant
           cd .temp/user3_with_enemy_size_output
-          zip -r "../NormalOtomonScale_with_enemy_size_${MOD_VER}.zip" natives cover.png modinfo.ini
+          zip -r "../NormalOtomonScale_with_enemy_size_${MOD_VER}.zip" natives reframework cover.png modinfo.ini
           cp ../NormalOtomonScale_with_enemy_size_${MOD_VER}.zip ../../NormalOtomonScale_with_enemy_size_${MOD_VER}.zip
           cd ../..
 
@@ -128,6 +128,7 @@ jobs:
           else
             echo "未找到CHANGELOGS.md文件 / CHANGELOGS.md file not found." >> release_notes.md
           fi
+          echo "" >> release_notes.md
           echo "### 文件校验 / Checksums" >> release_notes.md
           echo "- \`NormalOtomonScale_${{ env.MOD_VER }}.zip\` SHA-256: $(cut -d ' ' -f1 NormalOtomonScale_${{ env.MOD_VER }}.zip.sha256)" >> release_notes.md
           echo "- \`NormalOtomonScale_with_enemy_size_${{ env.MOD_VER }}.zip\` SHA-256: $(cut -d ' ' -f1 NormalOtomonScale_with_enemy_size_${{ env.MOD_VER }}.zip.sha256)" >> release_notes.md
