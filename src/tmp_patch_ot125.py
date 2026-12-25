@@ -20,6 +20,7 @@ from normal_otomon_body_scale import (
     CachedREUser3Converter,
     IL2CPP_DUMP_PATH,
     RSZ_SCHEMA_PATH,
+    apply_enemy_body_scale,
     patch_body_scale,
 )
 
@@ -66,12 +67,13 @@ def _calc_ot125_scale(
             enemy_scale = enemy_data[0]["app.user_data.EnemyBasicParam"][
                 "_WorldBodyScale"
             ]
-            return round(
-                number=base_scale + (enemy_scale - 1.0),
-                ndigits=4,
-            )
         except Exception:
             continue
+        return apply_enemy_body_scale(
+            base_scale=base_scale,
+            enemy_scale=enemy_scale,
+            enemy_path=matches[0],
+        )
 
     return base_scale
 

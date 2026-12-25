@@ -91,7 +91,7 @@ def patch_body_scale(
         if "_BodyScale" not in fields:
             continue
         old = fields["_BodyScale"]
-        if not math.isfinite(old) or old <= 0:
+        if isinstance(old, dict) or not math.isfinite(old) or old <= 0:
             raise ValueError(f"{src_path}: 无效的 _BodyScale {old!r}")
         if original is None:
             original = old
@@ -145,6 +145,17 @@ def _camera_ratios(
     return ratios
 
 
+def apply_enemy_body_scale(
+    base_scale: float, enemy_scale: float | dict, enemy_path: Path
+) -> float:
+    if isinstance(enemy_scale, dict):
+        raise ValueError(f"{enemy_path}: 无效的 _WorldBodyScale {enemy_scale!r}")
+    return round(
+        number=base_scale + (enemy_scale - 1.0),
+        ndigits=4,
+    )
+
+
 def scan_and_patch(
     natives_dir: Path,
     output_dir: Path,
@@ -193,9 +204,10 @@ def scan_and_patch(
                 enemy_scale = enemy_data[0]["app.user_data.EnemyBasicParam"][
                     "_WorldBodyScale"
                 ]
-                current_scale = round(
-                    number=scale + (enemy_scale - 1.0),
-                    ndigits=4,
+                current_scale = apply_enemy_body_scale(
+                    base_scale=scale,
+                    enemy_scale=enemy_scale,
+                    enemy_path=enemy_path,
                 )
                 if not math.isfinite(current_scale):
                     raise ValueError(f"{enemy_path}: 无效的目标体型 {current_scale!r}")
