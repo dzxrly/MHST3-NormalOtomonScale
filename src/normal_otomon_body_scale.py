@@ -34,8 +34,6 @@ from typing import Any
 from pyreuser3 import REUser3Converter
 
 # ─── 常量 ──────────────────────────────────────────────────────────────────────
-USR_MAGIC = 0x00525355
-RSZ_MAGIC = 0x005A5352
 SCRIPT_DIR = Path(__file__).resolve().parent
 DATA_DIR = SCRIPT_DIR / "data"
 RSZ_SCHEMA_PATH = DATA_DIR / "rszmhst3.json"
@@ -43,14 +41,12 @@ IL2CPP_DUMP_PATH = DATA_DIR / "il2cpp_dump.json"
 
 
 class CachedREUser3Converter(REUser3Converter):
-    """在批量解析和封包时复用大型元数据。"""
+    """复用导出器和封包器，避免 PyREUser3 0.10.3 逐文件重建枚举索引。"""
 
     def __init__(self, schema_path: Path, il2cpp_dump_path: Path):
         super().__init__(
             schema_path=schema_path,
             il2cpp_dump_path=il2cpp_dump_path,
-            user_magic=USR_MAGIC,
-            rsz_magic=RSZ_MAGIC,
         )
         self._cached_repack_exporter = None
         self._cached_packer = None
@@ -79,31 +75,28 @@ class CachedREUser3Converter(REUser3Converter):
 def patch_body_scale(
     src_path: Path,
     dst_path: Path,
-    user3: CachedREUser3Converter,
+    user3: REUser3Converter,
     scale: float,
     dry_run: bool,
 ) -> float:
     """写入体型补丁，返回用于计算镜头倍率的原始体型。"""
+    if not math.isfinite(scale) or scale <= 0:
+        raise ValueError(f"{src_path}: 无效的目标 _BodyScale {scale!r}，必须为有限正数")
     data = user3.parse_pack_file(user3_path=src_path)
-    original = None
-    for idx, entry in data["_instances"].items():
-        fields = entry.get("fields", {})
-        if "_BodyScale" not in fields:
-            continue
-        old = fields["_BodyScale"]
-        if isinstance(old, dict) or not math.isfinite(old) or old <= 0:
-            raise ValueError(f"{src_path}: 无效的 _BodyScale {old!r}")
-        if original is None:
-            original = old
-        if not dry_run:
-            fields["_BodyScale"] = float(scale)
-        print(
-            f"  PATCH  [{idx}]._BodyScale  (repack)  {old:.6g} → {scale:.6g}"
-            + ("  [DRY RUN]" if dry_run else "")
-        )
-    if original is None:
-        raise ValueError(f"{src_path}: 未找到 _BodyScale 字段")
+    (root_id,) = data["_roots"]
+    root = data["_instances"][str(root_id)]
+    if root["_class"] != "app.user_data.OtomonBasicParam":
+        raise ValueError(f"{src_path}: 非预期的根类型 {root['_class']}")
+    fields = root["fields"]
+    original = fields["_BodyScale"]
+    if isinstance(original, dict) or not math.isfinite(original) or original <= 0:
+        raise ValueError(f"{src_path}: 无效的 _BodyScale {original!r}")
+    print(
+        f"  PATCH  [{root_id}]._BodyScale  (repack)  {original:.6g} → {scale:.6g}"
+        + ("  [DRY RUN]" if dry_run else "")
+    )
     if not dry_run:
+        fields["_BodyScale"] = float(scale)
         dst_path.parent.mkdir(
             parents=True,
             exist_ok=True,
@@ -114,7 +107,7 @@ def patch_body_scale(
 
 def _camera_ratios(
     otomon_root: Path,
-    user3: CachedREUser3Converter,
+    user3: REUser3Converter,
     ratios_by_resource: dict[str, float],
 ) -> dict[str, float]:
     """由世界参数包的实际体型引用区分共用体型与独立形态。"""
@@ -145,10 +138,27 @@ def _camera_ratios(
     return ratios
 
 
-def apply_enemy_body_scale(
-    base_scale: float, enemy_scale: float | dict, enemy_path: Path
-) -> float:
-    if isinstance(enemy_scale, dict):
+def apply_enemy_body_scale(base_scale: float, ot_name: str, json_dir: str) -> float:
+    enemy_root = Path(json_dir) / "natives" / "STM" / "GameDesign" / "Enemy"
+    if not enemy_root.is_dir():
+        raise SystemExit(f"[ERROR] 敌人 JSON 目录不存在: {enemy_root}")
+    em_name = "Em" + ot_name.removeprefix("Ot")
+    enemy_path = next(
+        (enemy_root / em_name).glob(
+            pattern=f"**/CommonData/{em_name}_BasicParam.user.3.json"
+        ),
+        None,
+    )
+    if enemy_path is None:
+        return base_scale
+
+    enemy_data = json.loads(s=enemy_path.read_text(encoding="utf-8"))
+    enemy_scale = enemy_data[0]["app.user_data.EnemyBasicParam"]["_WorldBodyScale"]
+    if (
+        type(enemy_scale) not in (int, float)
+        or not math.isfinite(enemy_scale)
+        or enemy_scale <= 0
+    ):
         raise ValueError(f"{enemy_path}: 无效的 _WorldBodyScale {enemy_scale!r}")
     return round(
         number=base_scale + (enemy_scale - 1.0),
@@ -159,7 +169,7 @@ def apply_enemy_body_scale(
 def scan_and_patch(
     natives_dir: Path,
     output_dir: Path,
-    user3: CachedREUser3Converter,
+    user3: REUser3Converter,
     scale: float,
     dry_run: bool,
     apply_enemy_scale: bool = False,
@@ -169,8 +179,6 @@ def scan_and_patch(
     otomon_root = stm / "GameDesign" / "Otomon"
     if not otomon_root.is_dir():
         raise SystemExit(f"[ERROR] 目录不存在: {otomon_root}")
-    if not math.isfinite(scale):
-        raise ValueError(f"无效的目标体型: {scale}")
 
     output_natives = output_dir / "natives"
     autorun = output_dir / "reframework" / "autorun"
@@ -185,32 +193,12 @@ def scan_and_patch(
     ratios_by_resource = {}
     for ot_dir in sorted(otomon_root.glob(pattern="Ot*")):
         current_scale = scale
-        if apply_enemy_scale and json_dir:
-            em_name = ot_dir.name.replace(
-                "Ot",
-                "Em",
+        if apply_enemy_scale:
+            current_scale = apply_enemy_body_scale(
+                base_scale=scale,
+                ot_name=ot_dir.name,
+                json_dir=json_dir,
             )
-            enemy_dir = (
-                Path(json_dir) / "natives" / "STM" / "GameDesign" / "Enemy" / em_name
-            )
-            enemy_path = next(
-                enemy_dir.glob(
-                    pattern=f"**/CommonData/{em_name}_BasicParam.user.3.json"
-                ),
-                None,
-            )
-            if enemy_path:
-                enemy_data = json.loads(s=enemy_path.read_text(encoding="utf-8"))
-                enemy_scale = enemy_data[0]["app.user_data.EnemyBasicParam"][
-                    "_WorldBodyScale"
-                ]
-                current_scale = apply_enemy_body_scale(
-                    base_scale=scale,
-                    enemy_scale=enemy_scale,
-                    enemy_path=enemy_path,
-                )
-                if not math.isfinite(current_scale):
-                    raise ValueError(f"{enemy_path}: 无效的目标体型 {current_scale!r}")
 
         for src_path in sorted(
             ot_dir.glob(pattern="**/CommonData/*_BasicParam.user.3")
@@ -301,7 +289,7 @@ def main() -> None:
         "--json-dir",
         default="src/data/json",
         metavar="DIR",
-        help="JSON 数据根目录（应包含 Enums_Internal.json 与 natives 目录）",
+        help="JSON 数据根目录（应包含 natives/STM/GameDesign/Enemy 目录）",
     )
     args = ap.parse_args()
 
