@@ -11,6 +11,10 @@ on:
     tags:
       - 'v*'  # 当推送新标签时触发
 
+concurrency:
+  group: normal-otomon-scale-release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -21,13 +25,30 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Validate release version and trigger
+        run: |
+          if ! MOD_VER=$(jq -er '.mod_version | strings | select(test("^v[0-9]+[.][0-9]+[.][0-9]+\\z"))' src/data/user_version.json); then
+            echo "::error::Expected mod_version in the format vX.Y.Z in src/data/user_version.json"
+            exit 1
+          fi
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            workflow_dispatch:refs/heads/main|"push:refs/tags/$MOD_VER") ;;
+            *)
+              echo "::error::Run manually from main or push the matching tag $MOD_VER"
+              exit 1
+              ;;
+          esac
+          echo "MOD_VER=$MOD_VER" >> "$GITHUB_ENV"
 
       - name: Install GitHub CLI
         run: sudo apt-get install gh
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
 
@@ -40,10 +61,6 @@ jobs:
       - name: Set Version and Prepare Files
         id: prepare_version
         run: |
-          # Read version from user_version.json
-          MOD_VER=$(jq -r '.mod_version' src/data/user_version.json)
-          echo "MOD_VER=${MOD_VER}" >> $GITHUB_ENV
-          
           # Update root version.json
           cat <<EOF > version.json
           {
@@ -83,7 +100,7 @@ jobs:
           # Package the size patches, REFramework scripts and Fluffy Mod Manager files
           cd .temp/user3_output
           zip -r "../NormalOtomonScale_${MOD_VER}.zip" natives reframework cover.png modinfo.ini
-          cp ../NormalOtomonScale_${MOD_VER}.zip ../../NormalOtomonScale_${MOD_VER}.zip
+          cp "../NormalOtomonScale_${MOD_VER}.zip" "../../NormalOtomonScale_${MOD_VER}.zip"
           cd ../..
           
           # Prepare Fluffy Mod Manager files (Enemy Size)
@@ -101,26 +118,20 @@ jobs:
           # Package the enemy size variant
           cd .temp/user3_with_enemy_size_output
           zip -r "../NormalOtomonScale_with_enemy_size_${MOD_VER}.zip" natives reframework cover.png modinfo.ini
-          cp ../NormalOtomonScale_with_enemy_size_${MOD_VER}.zip ../../NormalOtomonScale_with_enemy_size_${MOD_VER}.zip
+          cp "../NormalOtomonScale_with_enemy_size_${MOD_VER}.zip" "../../NormalOtomonScale_with_enemy_size_${MOD_VER}.zip"
           cd ../..
-
-      - name: Check if release exists and delete it
-        run: |
-          if gh release view ${{ env.MOD_VER }}; then
-            gh release delete ${{ env.MOD_VER }} --yes
-          fi
 
       - name: Generate checksums
         run: |
-          sha256sum "NormalOtomonScale_${{ env.MOD_VER }}.zip" > "NormalOtomonScale_${{ env.MOD_VER }}.zip.sha256"
-          sha256sum "NormalOtomonScale_with_enemy_size_${{ env.MOD_VER }}.zip" > "NormalOtomonScale_with_enemy_size_${{ env.MOD_VER }}.zip.sha256"
+          sha256sum "NormalOtomonScale_${MOD_VER}.zip" > "NormalOtomonScale_${MOD_VER}.zip.sha256"
+          sha256sum "NormalOtomonScale_with_enemy_size_${MOD_VER}.zip" > "NormalOtomonScale_with_enemy_size_${MOD_VER}.zip.sha256"
 
       - name: Prepare release notes
         id: generate_notes
         run: |
           echo "### 版本下载 / Release Downloads" > release_notes.md
-          echo "- **[NormalOtomonScale_${{ env.MOD_VER }}.zip](https://github.com/${{ github.repository }}/releases/download/${{ env.MOD_VER }}/NormalOtomonScale_${{ env.MOD_VER }}.zip)**" >> release_notes.md
-          echo "- **[NormalOtomonScale_with_enemy_size_${{ env.MOD_VER }}.zip](https://github.com/${{ github.repository }}/releases/download/${{ env.MOD_VER }}/NormalOtomonScale_with_enemy_size_${{ env.MOD_VER }}.zip)**" >> release_notes.md
+          echo "- **[NormalOtomonScale_${MOD_VER}.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/$MOD_VER/NormalOtomonScale_${MOD_VER}.zip)**" >> release_notes.md
+          echo "- **[NormalOtomonScale_with_enemy_size_${MOD_VER}.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/$MOD_VER/NormalOtomonScale_with_enemy_size_${MOD_VER}.zip)**" >> release_notes.md
           echo "" >> release_notes.md
           echo "### 更新日志 / Changelogs" >> release_notes.md
           if [ -f CHANGELOGS.md ]; then
@@ -130,20 +141,56 @@ jobs:
           fi
           echo "" >> release_notes.md
           echo "### 文件校验 / Checksums" >> release_notes.md
-          echo "- \`NormalOtomonScale_${{ env.MOD_VER }}.zip\` SHA-256: $(cut -d ' ' -f1 NormalOtomonScale_${{ env.MOD_VER }}.zip.sha256)" >> release_notes.md
-          echo "- \`NormalOtomonScale_with_enemy_size_${{ env.MOD_VER }}.zip\` SHA-256: $(cut -d ' ' -f1 NormalOtomonScale_with_enemy_size_${{ env.MOD_VER }}.zip.sha256)" >> release_notes.md
+          echo "- \`NormalOtomonScale_${MOD_VER}.zip\` SHA-256: $(cut -d ' ' -f1 "NormalOtomonScale_${MOD_VER}.zip.sha256")" >> release_notes.md
+          echo "- \`NormalOtomonScale_with_enemy_size_${MOD_VER}.zip\` SHA-256: $(cut -d ' ' -f1 "NormalOtomonScale_with_enemy_size_${MOD_VER}.zip.sha256")" >> release_notes.md
           echo "### 打包时间 / Build Time" >> release_notes.md
           echo "- $(date)" >> release_notes.md
 
       - name: Create GitHub Release
         id: create_release
         run: |
-          gh release create ${{ env.MOD_VER }} *.zip --title "${{ env.MOD_VER }} Release" --notes-file release_notes.md
+          set -euo pipefail
+          release_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          while IFS= read -r tag; do
+            if [[ "$tag" == "$MOD_VER" ]]; then
+              echo "::error::A release or draft already exists for $MOD_VER"
+              exit 1
+            fi
+          done <<< "$release_tags"
+
+          tag_ref="refs/tags/$MOD_VER"
+          refs=$(git ls-remote origin refs/heads/main "$tag_ref" "$tag_ref^{}")
+          main_sha=
+          tag_sha=
+          peeled_sha=
+          while read -r sha ref; do
+            case "$ref" in
+              refs/heads/main) main_sha=$sha ;;
+              "$tag_ref") tag_sha=$sha ;;
+              "$tag_ref^{}") peeled_sha=$sha ;;
+            esac
+          done <<< "$refs"
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Remote main is missing or no longer points to $GITHUB_SHA"
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push && -z "$tag_sha" ]]; then
+            echo "::error::Pushed tag $MOD_VER is missing from origin"
+            exit 1
+          fi
+          tag_sha=${peeled_sha:-$tag_sha}
+          if [[ -n "$tag_sha" && "$tag_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Remote tag $MOD_VER does not point to $GITHUB_SHA"
+            exit 1
+          fi
+
+          gh release create "$MOD_VER" \
+            "NormalOtomonScale_${MOD_VER}.zip" "NormalOtomonScale_with_enemy_size_${MOD_VER}.zip" \
+            --target "$GITHUB_SHA" --title "$MOD_VER Release" --notes-file release_notes.md
 
       - name: Commit changes
         run: |
           git config --local user.email "dzxrly2@gmail.com"
           git config --local user.name "dzxrly2"
-          git add .
-          git commit -m ":bookmark: 从 Github Action 构建并推送更新 (${{ env.MOD_VER }})"
-          git push -f origin HEAD:main
+          git commit --only -m ":bookmark: 从 Github Action 构建并推送更新 ($MOD_VER)" -- version.json
+          git push origin HEAD:refs/heads/main
