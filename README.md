@@ -73,6 +73,44 @@ A mod for `Monster Hunter Stories 3` that keep all monsties in normal size. / �
 3. 升级前先卸载旧版。若之前是手动安装，只移除属于旧版 MOD 的 `WOt*_CameraParam.user.3` 文件，保留其他模组和用户设置。
 4. 推荐使用 Fluffy Mod Manager 安装。手动安装时，将压缩包中的 `natives` 和 `reframework` 两个目录都合并到游戏**根目录**。
 
+---
+
+## Local Build / 本地构建
+
+This section is only for building from source. Regular players should follow the installation steps above.
+
+本节仅适用于从源码本地构建。普通玩家请按上方安装方式操作。
+
+Run the following command from the project root directory to install dependencies from `src/requirements.txt`.
+
+在项目根目录执行以下命令，从 `src/requirements.txt` 安装依赖。
+
+```sh
+python -m pip install -r src/requirements.txt
+```
+
+Prepare a type dump file at `src/data/il2cpp_dump.json` that matches the current game data. Keep the file if it already exists. If it is missing and GitHub CLI is configured, you can run `python src/tools/build_data.py download`. That command overwrites any existing file at the same path.
+
+准备与当前游戏数据匹配的类型转储文件 `src/data/il2cpp_dump.json`。如果该文件已经存在，请直接保留。如果文件缺失且已配置 GitHub CLI，可以运行 `python src/tools/build_data.py download`。该命令会覆盖同路径下的已有文件。
+
+Prepare two different empty output directories, such as `.temp/normal` and `.temp/enemy`, and run the commands you need from the project root directory.
+
+准备两个不同的空输出目录（例如 `.temp/normal` 和 `.temp/enemy`），在项目根目录按需执行以下变体命令。
+
+```sh
+# Normal / 基础版
+python src/normal_otomon_body_scale.py --natives src/data/unpak/natives --output .temp/normal --scale 1.0
+
+# With Enemy Size / 敌人体型版
+python src/normal_otomon_body_scale.py --natives src/data/unpak/natives --output .temp/enemy --scale 1.0 --apply-enemy-scale --json-dir src/data/json
+```
+
+Each command generates only `natives/` and `reframework/autorun/` (including `NormalOtomonScale/defaults.lua`) in its output directory. The full release package additionally includes `cover.png` and `modinfo.ini` for Fluffy Mod Manager.
+
+每条命令只会在对应的输出目录中生成 `natives/` 和 `reframework/autorun/`（含 `NormalOtomonScale/defaults.lua`）。完整安装包还会额外包含供 Fluffy Mod Manager 使用的 `cover.png` 和 `modinfo.ini`。
+
+---
+
 <div align="center">
 
 ## Contributors

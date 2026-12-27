@@ -12,70 +12,16 @@ tmp_patch_ot125.py
 from __future__ import annotations
 
 import argparse
-import glob
-import json
 from pathlib import Path
 
+from pyreuser3 import REUser3Converter
+
 from normal_otomon_body_scale import (
-    CachedREUser3Converter,
     IL2CPP_DUMP_PATH,
     RSZ_SCHEMA_PATH,
     apply_enemy_body_scale,
     patch_body_scale,
 )
-
-
-def _calc_ot125_scale(
-    base_scale: float, json_dir: str, apply_enemy_scale: bool
-) -> float:
-    if not apply_enemy_scale:
-        return base_scale
-
-    em_name = "Em0125"
-    base_enemy_dir = Path(json_dir) / "natives" / "STM" / "GameDesign"
-
-    patterns = [
-        base_enemy_dir
-        / em_name
-        / "**"
-        / "CommonData"
-        / f"{em_name}_BasicParam.user.3.json",
-        base_enemy_dir
-        / "**"
-        / em_name
-        / "**"
-        / "CommonData"
-        / f"{em_name}_BasicParam.user.3.json",
-    ]
-
-    for pattern in patterns:
-        matches = [
-            Path(p)
-            for p in glob.glob(
-                pathname=str(pattern),
-                recursive=True,
-            )
-        ]
-        if not matches:
-            continue
-        try:
-            with matches[0].open(
-                mode="r",
-                encoding="utf-8",
-            ) as f:
-                enemy_data = json.load(fp=f)
-            enemy_scale = enemy_data[0]["app.user_data.EnemyBasicParam"][
-                "_WorldBodyScale"
-            ]
-        except Exception:
-            continue
-        return apply_enemy_body_scale(
-            base_scale=base_scale,
-            enemy_scale=enemy_scale,
-            enemy_path=matches[0],
-        )
-
-    return base_scale
 
 
 def main() -> None:
@@ -111,7 +57,7 @@ def main() -> None:
     ap.add_argument(
         "--json-dir",
         default=str(default_json_dir),
-        help=f"enemy json 根目录（默认: {default_json_dir}）",
+        help=f"包含 natives/STM/GameDesign/Enemy 的 JSON 根目录（默认: {default_json_dir}）",
     )
     ap.add_argument(
         "--dry-run",
@@ -143,15 +89,17 @@ def main() -> None:
     if not ot_dir.is_dir():
         raise SystemExit(f"[ERROR] 目录不存在: {ot_dir}")
 
-    user3 = CachedREUser3Converter(
+    user3 = REUser3Converter(
         schema_path=schema_path,
         il2cpp_dump_path=il2cpp_dump_path,
     )
-    current_scale = _calc_ot125_scale(
-        base_scale=args.scale,
-        json_dir=args.json_dir,
-        apply_enemy_scale=args.apply_enemy_scale,
-    )
+    current_scale = args.scale
+    if args.apply_enemy_scale:
+        current_scale = apply_enemy_body_scale(
+            base_scale=args.scale,
+            ot_name=ot_dir.name,
+            json_dir=args.json_dir,
+        )
 
     print(f"目标目录 : {ot_dir}")
     print(f"RSZ 模板 : {schema_path}")
